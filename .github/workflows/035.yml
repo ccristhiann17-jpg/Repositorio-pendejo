@@ -57,6 +57,38 @@ jobs:
 
           PY
           python3 ../cambios.py
+      - name: App independiente
+        working-directory: app
+        run: |
+          cat > ../independiente.py <<'PY'
+          import pathlib
+          def sub(f,a,b):
+              p=pathlib.Path(f);s=p.read_text();assert a in s,(f,a);p.write_text(s.replace(a,b))
+          OLD,NEW='io.github.rippelz.rustudio','com.studio035.app'
+          M='tools/android/AndroidManifest.xml'
+          sub(M,f'package="{OLD}"',f'package="{NEW}"')
+          sub(M,f'"{OLD}.documents"',f'"{NEW}.documents"')
+          sub('tools/android/java/io/github/rippelz/rustudio/RustudioDocumentsProvider.java',f'"{OLD}.documents"',f'"{NEW}.documents"')
+          # Sin avisos de actualizacion de la app original
+          sub('src/update.rs','let off = cfg!(target_os = "ios") ||','let off = true ||')
+          sub('src/update.rs','if cfg!(target_os = "ios") {\n            return;\n        }\n        self.hidden','if true {\n            return;\n        }\n        self.hidden')
+          import re,pathlib,glob
+          # Nombre viejo que quedaba en mensajes, ajustes y la parte Java
+          lit=re.compile(r'"(?:[^"\\]|\\.)*"')
+          word=re.compile(r'(?<![\w./\\~\-#$])(?:Rustudio|RusTudio|rustudio)(?![\w\-/\\]|\.\w|:\w)')
+          def fix(m):
+              t=m[0]
+              if ' ' in t or t in ('"Rustudio"','"RusTudio"'):
+                  return word.sub('035 studio',t)
+              return t
+          for f in glob.glob('src/**/*.rs',recursive=True)+glob.glob('crates/*/src/**/*.rs',recursive=True)+glob.glob('tools/android/java/**/*.java',recursive=True):
+              if re.search(r'tests\.rs|selftest',f): continue
+              p=pathlib.Path(f);s=p.read_text()
+              n='\n'.join(l if re.search(r'starts_with|#\[name|find_named|COMMENTS_ATTR|expect\(',l) else lit.sub(fix,l) for l in s.split('\n'))
+              n=n.replace('const RUSTUDIO_PAGE_NAME: &str = "rustudio";','const RUSTUDIO_PAGE_NAME: &str = "035 studio";').replace('"Pictures/Rustudio/"','"Pictures/035 studio/"')
+              if n!=s: p.write_text(n)
+          PY
+          python3 ../independiente.py
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -71,11 +103,20 @@ jobs:
           "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
       - name: Compilar APK
         working-directory: app
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/firma.keystore"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/firma.keystore"
+          else
+            echo "::warning::Falta el secreto KEYSTORE_B64: este APK no podra actualizar a otros"
+          fi
+          export ANDROID_VERSION_CODE=$((1000000000 + GITHUB_RUN_NUMBER))
           chmod +x tools/android/build-apk.sh
           tools/android/build-apk.sh --arm64
       - name: Publicar en Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "035-studio-${{ github.run_number }}" app/target/android/*.apk --repo "$GITHUB_REPOSITORY" --title "035 studio ${{ github.run_number }}" --notes "Version modificada de rustudio (GPL-3.0): nombre y colores. Codigo original en el zip de la release V1; los cambios estan en .github/workflows/035.yml"
+          gh release create "035-studio-${{ github.run_number }}" app/target/android/*.apk --repo "$GITHUB_REPOSITORY" --title "035 studio ${{ github.run_number }}" --notes "Version modificada de rustudio (GPL-3.0): nombre, colores, identificador propio y sin actualizador. Codigo original en el zip de la release V1; los cambios estan en .github/workflows/035.yml"
