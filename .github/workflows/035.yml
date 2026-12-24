@@ -1,0 +1,81 @@
+name: 035 studio APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Descargar codigo
+        run: |
+          curl -fsSL -o r.zip https://github.com/ccristhiann17-jpg/Repositorio-pendejo/releases/download/V1/rustudio-e1c5e3242011d5b981b9d7eafe3e8b660b2f79a1.zip
+          unzip -q r.zip
+          mv rustudio-*/ app
+      - name: Nombre y colores
+        working-directory: app
+        run: |
+          cat > ../cambios.py <<'PY'
+          import re,pathlib,glob
+          C=dict(BG=(10,10,10),PANEL=(12,12,12),PANEL_ALT=(30,22,22),PANEL_DARK=(18,14,14),MENU_BAR=(0,0,0),ACTIVE_TAB=(74,14,18),DIVIDER=(72,24,28),TEXT=(245,245,245),TEXT_DIM=(176,156,156),ACCENT=(214,20,34),SELECT=(255,45,55),SELECT_BG=(110,16,24),HOVER_BG=(48,20,22),HOVER_3D=(255,150,150),FAINT_BG=(17,13,13),DEVICE_BAR_BG=(6,4,4),DEVICE_PILL_BG=(32,20,20),DEVICE_CHIP_BG=(36,22,22),INFO=(255,140,140))
+          p=pathlib.Path('crates/rustudio-engine/src/theme.rs');s=p.read_text()
+          for k,v in C.items():
+              s,n=re.subn(rf'(pub const {k}: Color32 = Color32::from_rgb\()[^)]*\)',rf'\g<1>{v[0]}, {v[1]}, {v[2]})',s);assert n==1,k
+          p.write_text(s)
+          for f in glob.glob('crates/rustudio-addons/builtins/studio-dark/themes/studio-dark.toml'):
+              p=pathlib.Path(f);s=p.read_text()
+              for k,v in C.items():
+                  s=re.sub(rf'(?m)^({k.lower()}\s*=\s*)"#[0-9a-fA-F]+"',rf'\g<1>"#{v[0]:02x}{v[1]:02x}{v[2]:02x}"',s)
+              p.write_text(s)
+          import re,pathlib,glob
+          lit=re.compile(r'"(?:[^"\\]|\\.)*"')
+          for f in glob.glob('src/**/*.rs',recursive=True):
+              p=pathlib.Path(f);s=p.read_text();o=s
+              if not re.search(r'tests\.rs|selftest',f):
+                  out=[]
+                  for l in s.split('\n'):
+                      if not re.search(r'starts_with|#\[name|find_named|COMMENTS_ATTR|expect\(',l):
+                          l=lit.sub(lambda m:re.sub(r'(?<![\w_])(Rustudio|RusTudio)(?![\w_])','035 studio',m[0]),l)
+                      out.append(l)
+                  s='\n'.join(out)
+              s=re.sub(r'(const (?:STUDIO_BLUE|LINK|SELECTED_ACCENT): Color32 = Color32::from_rgb\()[^)]*\)',r'\g<1>230, 40, 52)',s)
+              s=re.sub(r'(const STUDIO_BLUE_HOVER: Color32 = Color32::from_rgb\()[^)]*\)',r'\g<1>255, 74, 84)',s)
+              s=s.replace('from_rgb(70, 114, 255)','from_rgb(255, 60, 70)').replace('from_rgb(78, 117, 255)','from_rgb(255, 60, 70)')
+              if s!=o:p.write_text(s)
+          def sub(f,a,b):
+              p=pathlib.Path(f);s=p.read_text();assert a in s,(f,a);p.write_text(s.replace(a,b))
+          sub('src/studio_actions.rs','"rustudio".into()','"035 studio".into()')
+          sub('src/studio_actions.rs','RichText::new("rustudio")','RichText::new("035 studio")')
+          sub('src/lib.rs','.with_title("rustudio")','.with_title("035 studio")')
+          for f in ['tools/android/AndroidManifest.xml','tools/ios/package-linux.py','web/index.html','web/manifest.webmanifest']:
+              p=pathlib.Path(f);s=p.read_text()
+              s=s.replace('android:label="Rustudio"','android:label="035 studio"').replace('CFBundleName="Rustudio"','CFBundleName="035 studio"').replace('content="Rustudio"','content="035 studio"').replace('<title>Rustudio Web</title>','<title>035 studio Web</title>').replace('"name": "Rustudio"','"name": "035 studio"').replace('"short_name": "Rustudio"','"short_name": "035 studio"')
+              p.write_text(s)
+          sub('assets/linux/rustudio.desktop','\nName=rustudio\n','\nName=035 studio\n')
+          p=pathlib.Path('CREDITS.md');p.write_text("> **035 studio** es una versión modificada (diciembre 2026) de rustudio (github.com/rustudio-org/rustudio), bajo GPL-3.0. Cambios: nombre visible y colores negro/rojo.\n\n"+p.read_text())
+
+          PY
+          python3 ../cambios.py
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Instalar Android SDK y NDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Compilar APK
+        working-directory: app
+        run: |
+          chmod +x tools/android/build-apk.sh
+          tools/android/build-apk.sh --arm64
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "035-studio-${{ github.run_number }}" app/target/android/*.apk --repo "$GITHUB_REPOSITORY" --title "035 studio ${{ github.run_number }}" --notes "Version modificada de rustudio (GPL-3.0): nombre y colores. Codigo original en el zip de la release V1; los cambios estan en .github/workflows/035.yml"
